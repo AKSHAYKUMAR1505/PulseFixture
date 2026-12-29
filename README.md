@@ -4,8 +4,12 @@ Reproducible HTTP health gates for developers, plus an offline incident-dashboar
 **Preview 0.5.0rc2.** A small local-first Python toolkit that tests policy based on HTTP status and latency, produces predictable JSON and exit codes, and lets developers experiment safely with monitor/incident states. Not a production uptime service.
 
 ## Try the offline health gate
-Requires Python 3.10+. Download and extract the private review source. Once published, clone the repository. In a fresh virtual environment:
+Requires Python 3.10+. Clone the repository and run these commands in a fresh virtual environment:
 ```sh
+git clone https://github.com/AKSHAYKUMAR1505/PulseFixture.git
+cd PulseFixture
+python -m venv .venv
+# Activate the virtual environment before installing.
 python -m pip install .
 pulsefixture --version
 pulsefixture gate --fixture examples/healthy.json --max-latency-ms 250
@@ -24,14 +28,14 @@ Open http://127.0.0.1:8000/dashboard/ and add a synthetic URL such as https://ex
 Optional live gate: strictly limited to a public HTTPS endpoint you own or have explicit permission to check. It performs one bounded HEAD request using a validated public IPv4 address, TLS hostname verification and no redirects. Never use it to probe arbitrary targets. No authorized live endpoint has yet been tested.
 
 ## First contribution
-Start with the offline example and propose one focused issue or regression test. Small reproductions, careful tests and clear documentation are welcome. No live target probes in tests. The five planned issues cover version metadata, simulations, monitor lifecycle, atomic scheduling and history storage.
+Start with the offline example and propose one focused issue or regression test. Small reproductions, careful tests and clear documentation are welcome. No live target probes in tests. Look for [contribution opportunities](https://github.com/AKSHAYKUMAR1505/PulseFixture/issues). Planned improvements cover version metadata, simulations, monitor lifecycle, atomic scheduling and history storage.
 
 ## Contributing
-See CONTRIBUTING.md. The issue drafts are not public yet. Practical opportunities include configurable simulations, monitor lifecycle, reliable scheduling and history pagination. Run python -m pip install ".[test]" followed by python -m unittest discover -s tests -v. Frontend changes need npm ci and npm run build in dashboard/ and synchronized packaged assets.
+See CONTRIBUTING.md. Practical opportunities include configurable simulations, monitor lifecycle, reliable scheduling and history pagination. Run python -m pip install ".[test]" followed by python -m unittest discover -s tests -v. Frontend changes need npm ci and npm run build in dashboard/ and synchronized packaged assets.
 
 ## Status and limitations
-45 tests and installed-wheel CLI/dashboard smoke checks previously passed on Linux; Windows and GitHub CI not yet verified. No background monitoring, authentication, hosted deployment or live alerting is provided.
-Original PulseFixture code is MIT licensed by C Akshay Kumar (2026); third-party components retain their own licenses. See LICENSE and THIRD_PARTY_NOTICES.md. This is a private release candidate pending verification and publication approval. AI tools assisted development and verification; maintainers and contributors should review and understand their changes.
+45 tests and installed-wheel CLI/dashboard smoke checks passed on Linux; Chromium desktop/mobile dashboard smoke checks passed. Windows and hosted GitHub CI are being verified; see the Actions tab. No background monitoring, authentication, hosted deployment or live alerting is provided.
+Original PulseFixture code is MIT licensed by C Akshay Kumar (2026); third-party components retain their own licenses. See LICENSE and THIRD_PARTY_NOTICES.md. This is an early public release candidate, not a production-ready service. AI tools assisted development and verification; maintainers and contributors should review and understand their changes.
 
 
 The package, command and Python import are now all named `pulsefixture`. Prior private versions used another name; an existing database is not migrated automatically. Use the explicit `--db` option before the subcommand to open a previously created database if needed; make a backup first.
