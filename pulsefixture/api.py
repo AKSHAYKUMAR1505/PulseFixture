@@ -85,15 +85,11 @@ def create_app(db_path: str | Path, *,
         monitor = read_monitor(store, monitor_id)
         outcomes = retry_probe(monitor["url"], attempt=3, timeout=5,
                                probe=probe, sleeper=lambda _: None)
-        # A result and its incident/recovery state are atomic in the
-        # Phase 1 engine. Schedule advances from completion, no catch-up burst.
+        # The schedule advances from completion in the same transaction
+        # as the check and incident/recovery state, with no catch-up burst.
         done = now()
-        result = store.record_check(monitor_id, outcomes, checked_at=utc(done))
-        with store.db:
-            store.db.execute(
-                "UPDATE schedules SET due_at=?+interval_seconds WHERE monitor_id=?",
-                (done, monitor_id),
-            )
+        result = store.record_check(monitor_id, outcomes, checked_at=utc(done),
+                                    advance_schedule_from=done)
         return {"monitor_id": monitor_id, **result}
 
     @app.get("/health")
