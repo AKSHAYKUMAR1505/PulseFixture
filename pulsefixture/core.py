@@ -215,7 +215,9 @@ class Store:
             raise KeyError("Monitor not found")
         return dict(result)
 
-    def record_check(self, monitor_id: int, attempts: list[Probe], *, checked_at: str | None = None):
+    def record_check(self, monitor_id: int, attempts: list[Probe], *, checked_at: str | None = None,
+                     advance_schedule_from: float | None = None):
+        """Record a check and optionally advance an API-managed schedule atomically."""
         if not attempts:
             raise ValueError("At least one probe result is required")
         result = attempts[-1]
@@ -237,6 +239,11 @@ class Store:
                 self.db.execute("INSERT INTO events(monitor_id, check_id, created_at, kind) VALUES (?, ?, ?, ?)",
                                 (monitor_id, check_id, checked_at, event))
             self.db.execute("UPDATE monitors SET state=? WHERE id=?", (next_state, monitor_id))
+            if advance_schedule_from is not None:
+                self.db.execute(
+                    "UPDATE schedules SET due_at=?+interval_seconds WHERE monitor_id=?",
+                    (advance_schedule_from, monitor_id),
+                )
         return {"check_id": check_id, "state": next_state, "attempts": len(attempts), "event": event}
 
     def history(self, monitor_id: int):

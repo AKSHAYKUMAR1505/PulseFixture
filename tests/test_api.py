@@ -1,3 +1,4 @@
+import sqlite3
 import tempfile
 from pathlib import Path
 import unittest
@@ -64,6 +65,66 @@ class TestApi(unittest.TestCase):
                          ["recovery", "incident"])
         self.assertEqual([r["attempts"] for r in self.client.get("/monitors/1/checks").json()], [1, 3, 3])
         self.assertEqual(self.client.get("/monitors/1").json()["state"], "up")
+
+    def test_schedule_update_failure_rolls_back_check_and_event(self):
+        initial = self.add()
+        store = Store(str(self.db))
+        try:
+            # Fail between the history/state writes and the schedule update.
+            with store.db:
+                store.db.execute("""
+                    CREATE TRIGGER fail_schedule_update
+                    BEFORE UPDATE OF due_at ON schedules
+                    BEGIN
+                        SELECT RAISE(ABORT, 'synthetic schedule update failure');
+                    END
+                """)
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "synthetic schedule update failure"):
+                self.client.post("/worker/tick")
+            self.assertEqual(self.client.get("/monitors/1/checks").json(), [])
+            self.assertEqual(self.client.get("/monitors/1/events").json(), [])
+            self.assertEqual(self.client.get("/monitors/1").json(), initial)
+
+            with store.db:
+                store.db.execute("DROP TRIGGER fail_schedule_update")
+        finally:
+            store.close()
+
+        self.time += 5
+        retry = self.client.post("/worker/tick").json()
+        self.assertEqual(retry["processed"], 1)
+        self.assertEqual(retry["results"][0]["event"], "incident")
+        self.assertEqual(len(self.client.get("/monitors/1/checks").json()), 1)
+
+        # A new app using the same file sees the committed due time, not a
+        # duplicate incident or an immediately due check.
+        other = TestClient(create_app(self.db, probe=lambda *_: Probe(200, 12),
+                                      clock=lambda: self.time))
+        self.addCleanup(other.close)
+        self.assertEqual(other.post("/worker/tick").json()["processed"], 0)
+        self.time += 59
+        self.assertEqual(other.post("/worker/tick").json()["processed"], 0)
+        self.time += 1
+        recovery = other.post("/worker/tick").json()
+        self.assertEqual(recovery["results"][0]["event"], "recovery")
+        self.assertEqual([event["kind"] for event in other.get("/monitors/1/events").json()],
+                         ["recovery", "incident"])
+        self.assertEqual(len(other.get("/monitors/1/checks").json()), 2)
+
+    def test_probe_does_not_hold_database_write_lock(self):
+        self.add()
+        def probe(_url, _timeout):
+            db = sqlite3.connect(self.db, timeout=0)
+            try:
+                db.execute("BEGIN IMMEDIATE")
+                db.rollback()
+            finally:
+                db.close()
+            return Probe(200, 25)
+        with TestClient(create_app(self.db, probe=probe, clock=lambda: self.time)) as client:
+            result = client.post("/worker/tick").json()
+            self.assertEqual(result["processed"], 1)
+            self.assertEqual(result["results"][0]["state"], "up")
 
     def test_schedule_persists_across_app_restart(self):
         self.add()
