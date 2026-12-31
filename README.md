@@ -3,6 +3,8 @@ Reproducible HTTP health gates for developers, plus an offline incident-dashboar
 
 **Preview 0.5.0rc2.** A small local-first Python toolkit that tests policy based on HTTP status and latency, produces predictable JSON and exit codes, and lets developers experiment safely with monitor/incident states. Not a production uptime service.
 
+If PulseFixture helps you test or demonstrate reliability scenarios, consider starring the repo. Feedback and contributions are welcome.
+
 ## 16-second demo
 
 ![PulseFixture offline demo: CLI health gates pass and fail on synthetic fixtures, then the local dashboard records two simulated checks. No live website traffic.](docs/pulsefixture-demo.gif)
@@ -38,13 +40,13 @@ The API accepts `simulation_sequence` in `POST /monitors`, for example `{"url":"
 Optional live gate: strictly limited to a public HTTPS endpoint you own or have explicit permission to check. It performs one bounded HEAD request using a validated public IPv4 address, TLS hostname verification and no redirects. Never use it to probe arbitrary targets. No authorized live endpoint has yet been tested.
 
 ## First contribution
-Start with the offline example and propose one focused issue or regression test. Small reproductions, careful tests and clear documentation are welcome. No live target probes in tests. Browse the [five open contributor tasks](https://github.com/AKSHAYKUMAR1505/PulseFixture/issues), starting with [version metadata consistency (good first issue)](https://github.com/AKSHAYKUMAR1505/PulseFixture/issues/1). Other tasks cover simulations, monitor lifecycle, atomic scheduling and history storage.
+Start with the offline example and propose one focused issue or regression test. Small reproductions, careful tests and clear documentation are welcome. No live target probes in tests. Browse the [three open contributor tasks](https://github.com/AKSHAYKUMAR1505/PulseFixture/issues), starting with [version metadata consistency (good first issue)](https://github.com/AKSHAYKUMAR1505/PulseFixture/issues/1). Other open tasks cover [monitor lifecycle](https://github.com/AKSHAYKUMAR1505/PulseFixture/issues/3) and [paged history and bounded storage](https://github.com/AKSHAYKUMAR1505/PulseFixture/issues/5). Configurable simulation and atomic scheduling are now implemented.
 
 ## Contributing
-See CONTRIBUTING.md. Practical opportunities include configurable simulations, monitor lifecycle, reliable scheduling and history pagination. Run python -m pip install ".[test]" followed by python -m unittest discover -s tests -v. Frontend changes need npm ci and npm run build in dashboard/ and synchronized packaged assets.
+See CONTRIBUTING.md. Practical opportunities include version metadata, monitor lifecycle and history pagination. Run python -m pip install ".[test]" followed by python -m unittest discover -s tests -v. Frontend changes need npm ci and npm run build in dashboard/ and synchronized packaged assets.
 
 ## Status and limitations
-45 tests and installed-wheel CLI/dashboard smoke checks passed on Linux; Chromium desktop/mobile dashboard smoke checks passed. Both Linux and Windows passed the [hosted CI matrix](https://github.com/AKSHAYKUMAR1505/PulseFixture/actions/runs/52590179671) on Python 3.10 and 3.12. No background monitoring, authentication, hosted deployment or live alerting is provided.
+50 tests and installed-wheel CLI/dashboard smoke checks passed on Linux, including deterministic outage and recovery. All four jobs in the [latest hosted CI matrix](https://github.com/AKSHAYKUMAR1505/PulseFixture/actions/runs/52976170633) passed on Linux and Windows with Python 3.10 and 3.12. Earlier Chromium desktop/mobile smoke checks passed; the new fixture browser smoke check has not yet been run. No background monitoring, authentication, hosted deployment or live alerting is provided.
 Original PulseFixture code is MIT licensed by C Akshay Kumar (2026); third-party components retain their own licenses. See LICENSE and THIRD_PARTY_NOTICES.md. This is an early public release candidate, not a production-ready service. AI tools assisted development and verification; maintainers and contributors should review and understand their changes.
 
 
