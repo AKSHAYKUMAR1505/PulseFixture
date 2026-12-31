@@ -31,6 +31,10 @@ pulsefixture serve
 ```
 Open http://127.0.0.1:8000/dashboard/ and add a synthetic URL such as https://example.com/. Run the manually triggered worker or check. Data is simulated: default 200/25ms, not real traffic. The local SQLite database is unauthenticated; do not expose the dashboard publicly.
 
+To demonstrate an outage and recovery without network access, add a new monitor with the optional simulation sequence `down, down, up`. Run three simulated checks. The first creates one incident, the second remains down without creating another, and the third records one recovery. Subsequent checks stay up. A step represents a complete check: a simulated down step returns HTTP 503 for all retries; an up step returns HTTP 200. Each result uses synthetic 25ms latency.
+
+The API accepts `simulation_sequence` in `POST /monitors`, for example `{"url":"https://example.com/outage","simulation_sequence":["down","down","up"]}`. Sequences contain 1–20 `up`/`down` values and use only the built-in offline transport. The sequence and next-step position are stored in SQLite and advance atomically with each check, so restarting the app or registering a duplicate URL neither resets nor changes the fixture. Existing/default monitors remain unchanged; use a new synthetic URL for a different scenario.
+
 Optional live gate: strictly limited to a public HTTPS endpoint you own or have explicit permission to check. It performs one bounded HEAD request using a validated public IPv4 address, TLS hostname verification and no redirects. Never use it to probe arbitrary targets. No authorized live endpoint has yet been tested.
 
 ## First contribution

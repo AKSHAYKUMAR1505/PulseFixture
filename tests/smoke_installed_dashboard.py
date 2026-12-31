@@ -100,6 +100,18 @@ def run():
                 assert events.status_code == 200 and events.json() == [], events.text
                 assert database.is_file()
                 print("PASS: installed API simulated monitor lifecycle, history and empty events")
+
+                fixture = client.post("/monitors", json={
+                    "url": "https://example.com/outage",
+                    "simulation_sequence": ["down", "down", "up"],
+                })
+                assert fixture.status_code == 200, fixture.text
+                fixture_id = fixture.json()["id"]
+                results = [client.post(f"/monitors/{fixture_id}/check").json() for _ in range(3)]
+                assert [r["state"] for r in results] == ["down", "down", "up"], results
+                assert [r["event"] for r in results] == ["incident", None, "recovery"], results
+                assert [e["kind"] for e in client.get(f"/monitors/{fixture_id}/events").json()] == ["recovery", "incident"]
+                print("PASS: installed API fixture outage and recovery")
         finally:
             os.chdir(previous_directory)
     print(f"Installed PulseFixture {package.version}: dashboard + API PASS (offline)")

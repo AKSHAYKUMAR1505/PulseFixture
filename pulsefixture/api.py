@@ -3,11 +3,12 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from datetime import datetime, timezone
+import json
 import math
 from pathlib import Path
 import threading
 import time
-from typing import Callable
+from typing import Callable, Literal
 
 from fastapi import FastAPI, HTTPException, Path as APIPath, Query
 from pydantic import BaseModel, Field
@@ -22,13 +23,23 @@ CREATE TABLE IF NOT EXISTS schedules (
     interval_seconds INTEGER NOT NULL CHECK(interval_seconds BETWEEN 30 AND 86400),
     due_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS simulations (
+    monitor_id INTEGER PRIMARY KEY REFERENCES monitors(id),
+    sequence TEXT NOT NULL,
+    next_index INTEGER NOT NULL DEFAULT 0 CHECK(next_index BETWEEN 0 AND 19)
+);
 """
 MAX_MONITORS = 100
+MAX_SIMULATION_STEPS = 20
 
 
 class MonitorInput(BaseModel):
     url: str = Field(min_length=1, max_length=2048)
     interval_seconds: int = Field(default=60, ge=30, le=86400, strict=True)
+    simulation_sequence: list[Literal["up", "down"]] | None = Field(
+        default=None, min_length=1, max_length=MAX_SIMULATION_STEPS,
+        description="Offline check outcomes; advance one step per check, then hold the final outcome.",
+    )
 
 
 def simulated_probe(_url: str, _timeout: float) -> Probe:
@@ -79,17 +90,37 @@ def create_app(db_path: str | Path, *,
         ).fetchone()
         row["interval_seconds"] = schedule["interval_seconds"] if schedule else None
         row["due_at"] = utc(schedule["due_at"]) if schedule else None
+        fixture = store.db.execute(
+            "SELECT sequence, next_index FROM simulations WHERE monitor_id=?", (monitor_id,),
+        ).fetchone()
+        if fixture:
+            row["simulation"] = {"sequence": json.loads(fixture["sequence"]),
+                                 "next_index": fixture["next_index"]}
         return row
 
     def perform(store: Store, monitor_id: int) -> dict:
         monitor = read_monitor(store, monitor_id)
+        fixture = monitor.get("simulation")
+        check_probe = probe
+        advance_simulation_to = None
+        if fixture:
+            if probe is not simulated_probe:
+                raise HTTPException(status_code=409, detail="Configured fixtures require simulated transport")
+            index = fixture["next_index"]
+            state = fixture["sequence"][index]
+            # A step describes the final outcome of a check, not an individual
+            # attempt. Repeat the same result for retries so failure steps
+            # remain failures; the next check consumes the next step.
+            result = Probe(200 if state == "up" else 503, 25.0, f"simulated fixture: {state}")
+            check_probe = lambda *_: result
+            advance_simulation_to = min(index + 1, len(fixture["sequence"]) - 1)
         outcomes = retry_probe(monitor["url"], attempt=3, timeout=5,
-                               probe=probe, sleeper=lambda _: None)
+                               probe=check_probe, sleeper=lambda _: None)
         # The schedule advances from completion in the same transaction
         # as the check and incident/recovery state, with no catch-up burst.
         done = now()
         result = store.record_check(monitor_id, outcomes, checked_at=utc(done),
-                                    advance_schedule_from=done)
+                                    advance_schedule_from=done, advance_simulation_to=advance_simulation_to)
         return {"monitor_id": monitor_id, **result}
 
     @app.get("/health")
@@ -98,6 +129,8 @@ def create_app(db_path: str | Path, *,
 
     @app.post("/monitors")
     def register(body: MonitorInput):
+        if body.simulation_sequence is not None and probe is not simulated_probe:
+            raise HTTPException(status_code=422, detail="Configured fixtures require simulated transport")
         try:
             url = parse_target(body.url).url
         except TargetError as exc:
@@ -123,6 +156,11 @@ def create_app(db_path: str | Path, *,
                         "INSERT INTO schedules VALUES (?, ?, ?)",
                         (monitor_id, body.interval_seconds, now()),
                     )
+                    if body.simulation_sequence is not None:
+                        store.db.execute(
+                            "INSERT INTO simulations(monitor_id, sequence) VALUES (?, ?)",
+                            (monitor_id, json.dumps(body.simulation_sequence)),
+                        )
             return read_monitor(store, monitor_id)
 
     @app.get("/monitors")

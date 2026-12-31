@@ -176,6 +176,83 @@ class TestApi(unittest.TestCase):
                 self.assertEqual(client.post("/worker/tick").json()["results"][0]["state"], "up")
                 self.assertEqual(client.get(f"/monitors/{old_id}/checks").json()[0]["detail"], "simulated")
 
+    def test_offline_fixture_replays_check_outcomes_across_restart(self):
+        url = "https://example.com/outage"
+        sequence = ["down", "down", "up"]
+        with patch("socket.create_connection", side_effect=AssertionError("network forbidden")), \
+             patch("socket.getaddrinfo", side_effect=AssertionError("dns forbidden")):
+            with TestClient(create_app(self.db, clock=lambda: self.time)) as client:
+                self.assertEqual(client.post("/monitors", json={
+                    "url": url, "simulation_sequence": sequence,
+                }).status_code, 200)
+                first = client.post("/worker/tick").json()["results"][0]
+                self.assertEqual((first["state"], first["event"], first["attempts"]), ("down", "incident", 3))
+                monitor = client.get("/monitors/1").json()
+                self.assertEqual(monitor["simulation"], {"sequence": sequence, "next_index": 1})
+                # Duplicate registrations must not reset or replace a fixture.
+                duplicate = client.post("/monitors", json={"url": url, "simulation_sequence": ["up"]}).json()
+                self.assertEqual(duplicate, monitor)
+                # A second monitor keeps the default healthy simulation.
+                client.post("/monitors", json={"url": "https://example.com/healthy"})
+                self.assertEqual(client.post("/monitors/2/check").json()["state"], "up")
+
+            # A fresh app reads the cursor from SQLite, not process memory.
+            self.time += 60
+            with TestClient(create_app(self.db, clock=lambda: self.time)) as client:
+                second = client.post("/worker/tick?limit=1").json()["results"][0]
+                self.assertEqual((second["state"], second["event"], second["attempts"]), ("down", None, 3))
+                self.assertEqual(client.get("/monitors/1").json()["simulation"]["next_index"], 2)
+                third = client.post("/monitors/1/check").json()
+                self.assertEqual((third["state"], third["event"], third["attempts"]), ("up", "recovery", 1))
+                # Once exhausted, the final state holds rather than looping.
+                fourth = client.post("/monitors/1/check").json()
+                self.assertEqual((fourth["state"], fourth["event"]), ("up", None))
+                self.assertEqual([e["kind"] for e in client.get("/monitors/1/events").json()],
+                                 ["recovery", "incident"])
+                self.assertEqual([r["state"] for r in client.get("/monitors/1/checks").json()],
+                                 ["up", "up", "down", "down"])
+
+    def test_offline_fixture_strict_bounds_and_injected_transport(self):
+        with TestClient(create_app(self.db, clock=lambda: self.time)) as client:
+            for sequence in ([], ["up"] * 21, ["DOWN"], [503], "down", [None]):
+                with self.subTest(sequence=sequence):
+                    response = client.post("/monitors", json={
+                        "url": "https://example.com/", "simulation_sequence": sequence,
+                    })
+                    self.assertEqual(response.status_code, 422)
+            self.assertEqual(client.get("/monitors").json(), [])
+
+        # The configurable simulation must not override an injected transport.
+        response = self.client.post("/monitors", json={
+            "url": "https://example.com/", "simulation_sequence": ["down"],
+        })
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(self.client.get("/monitors").json(), [])
+
+    def test_offline_fixture_cursor_failure_rolls_back_history_and_schedule(self):
+        with TestClient(create_app(self.db, clock=lambda: self.time)) as client:
+            initial = client.post("/monitors", json={
+                "url": "https://example.com/", "simulation_sequence": ["down", "up"],
+            }).json()
+            store = Store(str(self.db))
+            try:
+                with store.db:
+                    store.db.execute("""CREATE TRIGGER fail_fixture_progress
+                        BEFORE UPDATE OF next_index ON simulations BEGIN
+                        SELECT RAISE(ABORT, 'synthetic fixture update failure'); END""")
+                with self.assertRaisesRegex(sqlite3.IntegrityError, "synthetic fixture update failure"):
+                    client.post("/worker/tick")
+                self.assertEqual(client.get("/monitors/1").json(), initial)
+                self.assertEqual(client.get("/monitors/1/checks").json(), [])
+                self.assertEqual(client.get("/monitors/1/events").json(), [])
+                with store.db:
+                    store.db.execute("DROP TRIGGER fail_fixture_progress")
+            finally:
+                store.close()
+            self.assertEqual(client.post("/worker/tick").json()["results"][0]["event"], "incident")
+            self.assertEqual(client.get("/monitors/1").json()["simulation"]["next_index"], 1)
+            self.assertEqual(client.post("/worker/tick").json()["processed"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()
