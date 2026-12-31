@@ -216,8 +216,9 @@ class Store:
         return dict(result)
 
     def record_check(self, monitor_id: int, attempts: list[Probe], *, checked_at: str | None = None,
-                     advance_schedule_from: float | None = None):
-        """Record a check and optionally advance an API-managed schedule atomically."""
+                     advance_schedule_from: float | None = None,
+                     advance_simulation_to: int | None = None):
+        """Record a check and advance an optional API schedule/fixture atomically."""
         if not attempts:
             raise ValueError("At least one probe result is required")
         result = attempts[-1]
@@ -243,6 +244,11 @@ class Store:
                 self.db.execute(
                     "UPDATE schedules SET due_at=?+interval_seconds WHERE monitor_id=?",
                     (advance_schedule_from, monitor_id),
+                )
+            if advance_simulation_to is not None:
+                self.db.execute(
+                    "UPDATE simulations SET next_index=? WHERE monitor_id=?",
+                    (advance_simulation_to, monitor_id),
                 )
         return {"check_id": check_id, "state": next_state, "attempts": len(attempts), "event": event}
 

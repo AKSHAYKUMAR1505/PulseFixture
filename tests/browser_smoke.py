@@ -53,6 +53,18 @@ def run():
                 expect(page.get_by_role("button",name="https://example.com/")).to_have_count(1)
                 page.get_by_role("button",name="Refresh").click()
                 expect(page.get_by_role("cell",name="simulated")).to_have_count(2)
+                page.get_by_label("Target URL").fill("https://example.com/outage")
+                page.get_by_label("Simulation sequence (optional)").fill("down, down, up")
+                page.get_by_role("button",name="Add monitor").click()
+                expect(page.get_by_text("Fixture: down, down, up. Next check: down", exact=False)).to_be_visible()
+                page.get_by_role("button",name="Run simulated check").click()
+                expect(page.get_by_role("cell",name="simulated fixture: down")).to_have_count(1)
+                page.get_by_role("button",name="Run simulated check").click()
+                expect(page.get_by_role("cell",name="simulated fixture: down")).to_have_count(2)
+                page.get_by_role("button",name="Run simulated check").click()
+                expect(page.get_by_role("cell",name="simulated fixture: up")).to_have_count(1)
+                expect(page.get_by_text("— incident", exact=False)).to_have_count(1)
+                expect(page.get_by_text("— recovery", exact=False)).to_have_count(1)
                 page.set_viewport_size({"width":390,"height":844})
                 expect(page.get_by_role("heading",name="PulseFixture")).to_be_visible()
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"),"horizontal overflow"
@@ -62,7 +74,7 @@ def run():
                     page.set_viewport_size({"width":1280,"height":900})
                     page.screenshot(path=os.environ["SCREENSHOT_PATH"],full_page=True)
                 browser.close()
-            print("PASS: local entry, API validation, registration, worker, history, manual check, duplicate, refresh, mobile, no external requests")
+            print("PASS: local entry, API validation, registration, worker, history, manual check, duplicate, refresh, fixture outage/recovery, mobile, no external requests")
         finally:
             server.should_exit=True
             thread.join(timeout=10)
